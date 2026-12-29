@@ -31,31 +31,32 @@ func writeFailure(w http.ResponseWriter, err error) {
 }
 
 // change ทำงานใน transaction เดียวโดยล็อกห้องไว้ก่อน คนในห้องเดียวกันจึงแก้ข้อมูลทีละคน
-// ถ้า fn คืน error จะยกเลิกทุกอย่างที่ทำไป
-func (s *server) change(w http.ResponseWriter, r *http.Request, status int, fn func(q *db.Queries) (any, error)) {
+// ถ้า fn คืน error จะยกเลิกทุกอย่างที่ทำไป คืน true เมื่อบันทึกสำเร็จ
+func (s *server) change(w http.ResponseWriter, r *http.Request, status int, fn func(q *db.Queries) (any, error)) bool {
 	ctx := r.Context()
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		serverError(w, err)
-		return
+		return false
 	}
 	defer tx.Rollback(ctx)
 	q := db.New(tx)
 
 	if _, err := q.LockRoom(ctx, roomIDFrom(r)); err != nil {
 		serverError(w, err)
-		return
+		return false
 	}
 	data, err := fn(q)
 	if err != nil {
 		writeFailure(w, err)
-		return
+		return false
 	}
 	if err := tx.Commit(ctx); err != nil {
 		serverError(w, err)
-		return
+		return false
 	}
 	writeJSON(w, status, data)
+	return true
 }
 
 // checkMembers ทุกคนต้องอยู่ในห้องนี้และยังไม่ออกไป

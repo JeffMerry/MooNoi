@@ -36,6 +36,15 @@ type Member struct {
 	RemovedAt pgtype.Timestamptz
 }
 
+type PushSubscription struct {
+	RoomID    int64
+	MemberID  int64
+	Endpoint  string
+	P256dh    string
+	Auth      string
+	CreatedAt pgtype.Timestamptz
+}
+
 type RecurringExpense struct {
 	ID           int64
 	RoomID       int64
@@ -45,6 +54,11 @@ type RecurringExpense struct {
 	DayOfMonth   int32
 	Active       bool
 	StartPeriod  pgtype.Date
+}
+
+type RecurringReminder struct {
+	RecurringID int64
+	Period      pgtype.Date
 }
 
 type Room struct {

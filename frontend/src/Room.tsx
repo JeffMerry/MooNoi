@@ -16,6 +16,7 @@ import Icon from './Icon'
 import RecurringForm from './RecurringForm'
 import RecurringList from './RecurringList'
 import NamePage from './NamePage'
+import { turnPushOff } from './push'
 import RemoveMember from './RemoveMember'
 import RoomPage from './RoomPage'
 import { useView } from './view'
@@ -73,7 +74,11 @@ export default function Room(props: Props) {
       if (document.visibilityState === 'visible') void load()
     }
     document.addEventListener('visibilitychange', onVisible)
-    return () => document.removeEventListener('visibilitychange', onVisible)
+    navigator.serviceWorker?.addEventListener('message', onVisible) // แตะแจ้งเตือนตอนเปิดเว็บอยู่
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      navigator.serviceWorker?.removeEventListener('message', onVisible)
+    }
   }, [load])
 
   function finish(message: string) {
@@ -206,7 +211,14 @@ export default function Room(props: Props) {
         me={me}
         room={room}
         message={message}
-        onChangeMe={onChangeMe}
+        onChangeMe={async () => {
+          try {
+            await turnPushOff() // ไม่อย่างนั้นเครื่องนี้ยังได้แจ้งเตือนของคนเดิม
+            onChangeMe()
+          } catch (e) {
+            setError((e as Error).message)
+          }
+        }}
         onLeave={onLeave}
         onBack={() => {
           setNotice('')

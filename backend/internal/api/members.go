@@ -129,6 +129,9 @@ func (s *server) removeMember(w http.ResponseWriter, r *http.Request) {
 		if err := checkNothingLeft(ctx, q, roomID, m); err != nil {
 			return nil, err
 		}
+		if err := q.DeleteMemberPush(ctx, id); err != nil {
+			return nil, err
+		}
 		return idResponse{id}, q.SetMemberRemoved(ctx, db.SetMemberRemovedParams{ID: id, RoomID: roomID, Removed: true})
 	})
 }

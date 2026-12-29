@@ -1,7 +1,10 @@
 package api
 
 import (
+	"errors"
 	"net/http"
+
+	"github.com/jackc/pgx/v5"
 
 	"moonoi/internal/db"
 	"moonoi/internal/money"
@@ -31,7 +34,8 @@ func (s *server) createSettlement(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// change ล็อกห้องให้ ยอดจึงไม่เปลี่ยนระหว่างที่เราคำนวณกับบันทึก
-	s.change(w, r, http.StatusCreated, func(q *db.Queries) (any, error) {
+	var notices []notice
+	done := s.change(w, r, http.StatusCreated, func(q *db.Queries) (any, error) {
 		l, err := loadLedger(ctx, q, roomID)
 		if err != nil {
 			return nil, err
@@ -56,6 +60,9 @@ func (s *server) createSettlement(w http.ResponseWriter, r *http.Request) {
 			expenseIDs = l.unpaidBetween(req.FromID, req.ToID)
 		}
 
+		if notices, err = settlementNotice(ctx, q, roomID, req, expenseIDs); err != nil {
+			return nil, err
+		}
 		id, err := q.CreateSettlement(ctx, db.CreateSettlementParams{
 			RoomID:       roomID,
 			FromID:       req.FromID,
@@ -70,6 +77,9 @@ func (s *server) createSettlement(w http.ResponseWriter, r *http.Request) {
 			ExpenseIds:   expenseIDs,
 		})
 	})
+	if done {
+		s.notify(roomID, notices)
+	}
 }
 
 // itemAmount คืนส่วนที่คนจ่ายต้องคืนในรายการเดียว ถ้าจ่ายแยกไม่ได้จะบอกสาเหตุ
@@ -106,37 +116,34 @@ func (s *server) decideSettlement(status money.Status) http.HandlerFunc {
 			return
 		}
 
-		tx, err := s.db.Begin(ctx)
-		if err != nil {
-			serverError(w, err)
-			return
-		}
-		defer tx.Rollback(ctx)
-		q := db.New(tx)
-
-		if _, err := q.LockRoom(ctx, roomID); err != nil {
-			serverError(w, err)
-			return
-		}
-		// SQL เช็กให้ด้วยว่าเป็นคนรับ และยังรอยืนยันอยู่
-		decided, err := q.DecideSettlement(ctx, db.DecideSettlementParams{
-			ID:     id,
-			RoomID: roomID,
-			ToID:   req.MemberID,
-			Status: string(status),
+		var notices []notice
+		done := s.change(w, r, http.StatusOK, func(q *db.Queries) (any, error) {
+			// SQL เช็กให้ด้วยว่าเป็นคนรับ และยังรอยืนยันอยู่
+			decided, err := q.DecideSettlement(ctx, db.DecideSettlementParams{
+				ID:     id,
+				RoomID: roomID,
+				ToID:   req.MemberID,
+				Status: string(status),
+			})
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, userError{http.StatusConflict, "ยืนยันไม่ได้ รายการนี้อาจถูกตอบไปแล้ว"}
+			}
+			if err != nil {
+				return nil, err
+			}
+			names, err := memberNames(ctx, q, roomID)
+			if err != nil {
+				return nil, err
+			}
+			text := names[req.MemberID] + " ได้รับเงิน " + money.Baht(decided.AmountSatang) + " บาทแล้ว"
+			if status == money.StatusRejected {
+				text = names[req.MemberID] + " ยังไม่ได้รับเงิน " + money.Baht(decided.AmountSatang) + " บาท ลองเช็กอีกครั้ง"
+			}
+			notices = []notice{{decided.FromID, text}}
+			return idResponse{id}, nil
 		})
-		if err != nil {
-			serverError(w, err)
-			return
+		if done {
+			s.notify(roomID, notices)
 		}
-		if decided == 0 {
-			writeError(w, http.StatusConflict, "ยืนยันไม่ได้ รายการนี้อาจถูกตอบไปแล้ว")
-			return
-		}
-		if err := tx.Commit(ctx); err != nil {
-			serverError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]int64{"id": id})
 	}
 }

@@ -36,6 +36,12 @@ func main() {
 		addr = "127.0.0.1:8080"
 	}
 
+	// กุญแจลับของแจ้งเตือน ไม่ตั้งก็ใช้เว็บได้ แค่ไม่มีแจ้งเตือน
+	handler, err := api.New(ctx, db, origin, os.Getenv("VAPID_PRIVATE_KEY"))
+	if err != nil {
+		log.Fatal("VAPID_PRIVATE_KEY ใช้ไม่ได้: ", err)
+	}
+
 	log.Println("เปิดที่", addr)
-	log.Fatal(http.ListenAndServe(addr, api.New(db, origin)))
+	log.Fatal(http.ListenAndServe(addr, handler))
 }

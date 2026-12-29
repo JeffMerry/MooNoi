@@ -45,6 +45,15 @@ export function forgetRoom(token: string) {
   closeRoom()
 }
 
+// แตะแจ้งเตือนแล้วเปิดมาที่ /#room=12 ให้เข้าห้องนั้นเลย ถ้าเครื่องนี้ยังมีห้องอยู่
+export function takeRoomLink() {
+  const id = Number(new URLSearchParams(location.hash.slice(1)).get('room'))
+  if (!id) return
+  history.replaceState(null, '', location.pathname)
+  const room = savedRooms().find((r) => r.id === id)
+  if (room) localStorage.setItem('lastRoom', room.token)
+}
+
 // ลิงก์ชวนเป็นแบบ /#join=ABCD2345 ส่วนหลัง # ไม่ถูกส่งไปที่ server
 export function takeInviteCode(): string {
   const code = new URLSearchParams(location.hash.slice(1)).get('join') ?? ''

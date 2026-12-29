@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -18,12 +19,24 @@ import (
 type server struct {
 	db  *pgxpool.Pool
 	now func() time.Time // test เปลี่ยนวันที่ได้
+
+	push    pusher // nil = ไม่ได้ตั้งกุญแจ ปิดแจ้งเตือน
+	pushKey string // กุญแจสาธารณะให้เบราว์เซอร์
+	sending sync.WaitGroup
 }
 
-// New ผูก URL แต่ละอันเข้ากับฟังก์ชันที่จัดการ
-func New(db *pgxpool.Pool, allowedOrigin string) http.Handler {
+// New ผูก URL แต่ละอันเข้ากับฟังก์ชันที่จัดการ และเริ่มงานประจำวัน
+// pushPrivateKey ว่างได้ ถ้าไม่ใช้แจ้งเตือน
+func New(ctx context.Context, db *pgxpool.Pool, allowedOrigin, pushPrivateKey string) (http.Handler, error) {
 	s := &server{db: db, now: time.Now}
-	return s.routes(allowedOrigin)
+	if pushPrivateKey != "" {
+		var err error
+		if s.push, s.pushKey, err = newPusher(pushPrivateKey, allowedOrigin); err != nil {
+			return nil, err
+		}
+	}
+	go s.runDaily(ctx)
+	return s.routes(allowedOrigin), nil
 }
 
 func (s *server) routes(allowedOrigin string) http.Handler {
@@ -51,6 +64,9 @@ func (s *server) routes(allowedOrigin string) http.Handler {
 	mux.HandleFunc("PUT /api/recurring/{id}", s.requireRoom(s.updateRecurring))
 	mux.HandleFunc("DELETE /api/recurring/{id}", s.requireRoom(s.deactivateRecurring))
 	mux.HandleFunc("POST /api/recurring/{id}/record", s.requireRoom(s.recordRecurringAmount))
+	mux.HandleFunc("POST /api/push/status", s.requireRoom(s.pushStatus))
+	mux.HandleFunc("POST /api/push/on", s.requireRoom(s.turnPushOn))
+	mux.HandleFunc("POST /api/push/off", s.requireRoom(s.turnPushOff))
 	return cors(allowedOrigin, mux)
 }
 

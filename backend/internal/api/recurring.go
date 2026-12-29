@@ -50,24 +50,29 @@ func recordedPeriods(ctx context.Context, q *db.Queries, roomID int64) (map[peri
 }
 
 // recordRecurring สร้างรายการของเดือนนั้น โดยหารครบทุกคนที่ยังอยู่ในห้อง
-func recordRecurring(ctx context.Context, q *db.Queries, roomID int64, item db.ListRecurringRow, period time.Time, amount, createdByID int64) error {
+func recordRecurring(ctx context.Context, q *db.Queries, roomID int64, item db.ListRecurringRow, period time.Time, amount, createdByID int64) (expenseRequest, map[int64]int64, error) {
+	req := expenseRequest{
+		Title:        item.Title + " " + recurring.MonthName(period),
+		AmountSatang: amount,
+		PayerID:      item.PayerID,
+		CreatedByID:  createdByID,
+	}
 	members, err := q.ListMembers(ctx, roomID)
 	if err != nil {
-		return err
+		return req, nil, err
 	}
-	var ids []int64
 	for _, m := range members {
 		if !m.RemovedAt.Valid {
-			ids = append(ids, m.ID)
+			req.ParticipantIDs = append(req.ParticipantIDs, m.ID)
 		}
 	}
-	shares, err := money.Split(amount, item.PayerID, ids)
+	shares, err := money.Split(amount, item.PayerID, req.ParticipantIDs)
 	if err != nil {
-		return err
+		return req, nil, err
 	}
 	expenseID, err := q.CreateExpenseFromRecurring(ctx, db.CreateExpenseFromRecurringParams{
 		RoomID:       roomID,
-		Title:        item.Title + " " + recurring.MonthName(period),
+		Title:        req.Title,
 		AmountSatang: amount,
 		PayerID:      item.PayerID,
 		CreatedByID:  createdByID,
@@ -75,39 +80,29 @@ func recordRecurring(ctx context.Context, q *db.Queries, roomID int64, item db.L
 		Period:       pgtype.Date{Time: period, Valid: true},
 	})
 	if err != nil {
-		return err
+		return req, nil, err
 	}
-	return createShares(ctx, q, expenseID, expenseRequest{ParticipantIDs: ids}, shares)
+	return req, shares, createShares(ctx, q, expenseID, req, shares)
 }
 
-// syncRecurring ถูกเรียกทุกครั้งที่เปิดแอป บันทึกค่าประจำยอดคงที่ที่ถึงกำหนด
-// แล้วคืนค่าประจำทั้งหมด พร้อมเดือนที่ยังรอกรอกยอด
+// syncRecurring ถูกเรียกทุกครั้งที่เปิดแอป
 func (s *server) syncRecurring(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	roomID := roomIDFrom(r)
+	// change ล็อกห้องให้ ถ้าเปิดแอปพร้อมกันหลายเครื่องจะทำทีละเครื่อง
+	s.change(w, r, http.StatusOK, func(q *db.Queries) (any, error) {
+		return s.syncRoom(r.Context(), q, roomIDFrom(r))
+	})
+}
 
-	tx, err := s.db.Begin(ctx)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	defer tx.Rollback(ctx)
-	q := db.New(tx)
-
-	// ล็อกห้อง ถ้าเปิดแอปพร้อมกันหลายเครื่องจะทำทีละเครื่อง
-	if _, err := q.LockRoom(ctx, roomID); err != nil {
-		serverError(w, err)
-		return
-	}
+// syncRoom บันทึกค่าประจำยอดคงที่ที่ถึงกำหนด ต้องล็อกห้องไว้ก่อนเรียก
+// แล้วคืนค่าประจำทั้งหมด พร้อมเดือนที่ยังรอกรอกยอด
+func (s *server) syncRoom(ctx context.Context, q *db.Queries, roomID int64) ([]recurringItem, error) {
 	rows, err := q.ListRecurring(ctx, roomID)
 	if err != nil {
-		serverError(w, err)
-		return
+		return nil, err
 	}
 	recorded, err := recordedPeriods(ctx, q, roomID)
 	if err != nil {
-		serverError(w, err)
-		return
+		return nil, err
 	}
 
 	items := []recurringItem{}
@@ -130,19 +125,13 @@ func (s *server) syncRecurring(w http.ResponseWriter, r *http.Request) {
 				item.MissingPeriods = append(item.MissingPeriods, period.Format(time.DateOnly))
 				continue
 			}
-			if err := recordRecurring(ctx, q, roomID, row, period, *item.AmountSatang, row.PayerID); err != nil {
-				serverError(w, err)
-				return
+			if _, _, err := recordRecurring(ctx, q, roomID, row, period, *item.AmountSatang, row.PayerID); err != nil {
+				return nil, err
 			}
 		}
 		items = append(items, item)
 	}
-
-	if err := tx.Commit(ctx); err != nil {
-		serverError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, items)
+	return items, nil
 }
 
 // recordRecurringAmount คือการกรอกยอดค่าน้ำ/ค่าไฟของเดือนที่ถึงกำหนด
@@ -165,59 +154,44 @@ func (s *server) recordRecurringAmount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, money.ErrInvalidAmount.Error())
 		return
 	}
-	tx, err := s.db.Begin(ctx)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	defer tx.Rollback(ctx)
-	q := db.New(tx)
 
-	if _, err := q.LockRoom(ctx, roomID); err != nil {
-		serverError(w, err)
-		return
-	}
-	if err := checkMembers(ctx, q, roomID, req.CreatedByID); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	rows, err := q.ListRecurring(ctx, roomID)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	i := slices.IndexFunc(rows, func(row db.ListRecurringRow) bool { return row.ID == id })
-	if i < 0 {
-		writeError(w, http.StatusNotFound, "ไม่พบค่าประจำนี้ อาจถูกเลิกใช้ไปแล้ว")
-		return
-	}
-	item := rows[i]
+	var notices []notice
+	done := s.change(w, r, http.StatusCreated, func(q *db.Queries) (any, error) {
+		if err := checkMembers(ctx, q, roomID, req.CreatedByID); err != nil {
+			return nil, err
+		}
+		rows, err := q.ListRecurring(ctx, roomID)
+		if err != nil {
+			return nil, err
+		}
+		i := slices.IndexFunc(rows, func(row db.ListRecurringRow) bool { return row.ID == id })
+		if i < 0 {
+			return nil, errRecurringNotFound
+		}
+		item := rows[i]
 
-	due := recurring.DuePeriods(item.StartPeriod.Time, int(item.DayOfMonth), s.now())
-	j := slices.IndexFunc(due, func(p time.Time) bool { return p.Format(time.DateOnly) == req.Period })
-	if j < 0 {
-		writeError(w, http.StatusBadRequest, "เดือนนี้ยังไม่ถึงกำหนด")
-		return
+		due := recurring.DuePeriods(item.StartPeriod.Time, int(item.DayOfMonth), s.now())
+		j := slices.IndexFunc(due, func(p time.Time) bool { return p.Format(time.DateOnly) == req.Period })
+		if j < 0 {
+			return nil, userError{http.StatusBadRequest, "เดือนนี้ยังไม่ถึงกำหนด"}
+		}
+		recorded, err := recordedPeriods(ctx, q, roomID)
+		if err != nil {
+			return nil, err
+		}
+		if recorded[periodKey{id, due[j]}] {
+			return nil, userError{http.StatusConflict, "มีคนกรอกยอดของเดือนนี้แล้ว"}
+		}
+		expense, shares, err := recordRecurring(ctx, q, roomID, item, due[j], req.AmountSatang, req.CreatedByID)
+		if err != nil {
+			return nil, err
+		}
+		notices, err = newExpenseNotices(ctx, q, roomID, expense, shares)
+		return idResponse{id}, err
+	})
+	if done {
+		s.notify(roomID, notices)
 	}
-	recorded, err := recordedPeriods(ctx, q, roomID)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	if recorded[periodKey{id, due[j]}] {
-		writeError(w, http.StatusConflict, "มีคนกรอกยอดของเดือนนี้แล้ว")
-		return
-	}
-
-	if err := recordRecurring(ctx, q, roomID, item, due[j], req.AmountSatang, req.CreatedByID); err != nil {
-		serverError(w, err)
-		return
-	}
-	if err := tx.Commit(ctx); err != nil {
-		serverError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
 }
 
 func readRecurring(w http.ResponseWriter, r *http.Request) (req recurringRequest, amount pgtype.Int8, ok bool) {

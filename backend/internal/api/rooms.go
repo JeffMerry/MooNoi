@@ -183,6 +183,11 @@ func (s *server) changeRoomCode(w http.ResponseWriter, r *http.Request) {
 		if err == nil && changed == 0 {
 			err = userError{http.StatusUnauthorized, "มีคนเพิ่งเปลี่ยนรหัสห้อง ขอรหัสใหม่จากเพื่อน"}
 		}
+		if err != nil {
+			return nil, err
+		}
+		// คนที่หลุดออกไปต้องไม่เห็นยอดผ่านแจ้งเตือนต่อ
+		err = q.DeleteRoomPush(r.Context(), roomIDFrom(r))
 		return map[string]string{"token": token}, err
 	})
 }

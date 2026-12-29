@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, RoomExpired, setToken, type RoomInfo } from './api'
 import Room from './Room'
+import { turnPushOff } from './push'
 import {
   closeRoom,
   forgetRoom,
@@ -8,11 +9,13 @@ import {
   refreshRoom,
   rememberRoom,
   takeInviteCode,
+  takeRoomLink,
   type SavedRoom,
 } from './session'
 import Welcome from './Welcome'
 import WhoAmI from './WhoAmI'
 
+takeRoomLink()
 const linkCode = takeInviteCode()
 const firstRoom = linkCode ? null : lastRoom()
 if (firstRoom) setToken(firstRoom.token)
@@ -30,6 +33,17 @@ export default function App() {
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
+
+  useEffect(() => {
+    // แตะแจ้งเตือนตอนเปิดเว็บค้างอยู่ ถ้าเป็นห้องอื่นให้สลับไป ห้องเดิมจะโหลดยอดใหม่เอง
+    function onMessage(event: MessageEvent<{ roomId: number }>) {
+      if (event.data.roomId === saved?.id) return
+      history.replaceState(null, '', `/#room=${event.data.roomId}`)
+      location.reload()
+    }
+    navigator.serviceWorker?.addEventListener('message', onMessage)
+    return () => navigator.serviceWorker?.removeEventListener('message', onMessage)
+  }, [saved?.id])
 
   function update(room: SavedRoom) {
     setToken(room.token)
@@ -87,7 +101,8 @@ function RoomGate({ saved, onEnter, onUpdate, onLeave }: GateProps) {
 
   const expire = useCallback(() => setExpired(true), [])
 
-  function forget() {
+  async function forget() {
+    await turnPushOff().catch(() => {}) // ห้องหมดอายุหรือเน็ตหลุดก็ยังเอาออกได้
     forgetRoom(token)
     onLeave()
   }
@@ -103,7 +118,7 @@ function RoomGate({ saved, onEnter, onUpdate, onLeave }: GateProps) {
         <button onClick={() => onLeave()} className="btn btn-line">
           ไปห้องอื่น
         </button>
-        <button onClick={forget} className="btn-text">
+        <button onClick={() => void forget()} className="btn-text">
           เอาห้องนี้ออกจากเครื่อง
         </button>
       </main>
@@ -123,7 +138,7 @@ function RoomGate({ saved, onEnter, onUpdate, onLeave }: GateProps) {
         <button onClick={() => onLeave()} className="btn btn-line">
           ไปห้องอื่น
         </button>
-        <button onClick={forget} className="btn-text">
+        <button onClick={() => void forget()} className="btn-text">
           เอาห้องนี้ออกจากเครื่อง
         </button>
       </main>
@@ -156,7 +171,7 @@ function RoomGate({ saved, onEnter, onUpdate, onLeave }: GateProps) {
       onLeave={() => onLeave()}
       onNewToken={(next) => onUpdate({ ...saved, id: info.id, name: info.name, token: next })}
       onExpired={expire}
-      onRemovedMe={forget}
+      onRemovedMe={() => void forget()}
     />
   )
 }

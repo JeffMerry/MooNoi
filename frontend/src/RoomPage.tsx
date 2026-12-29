@@ -5,6 +5,7 @@ import ConfirmButton from './ConfirmButton'
 import Icon from './Icon'
 import InviteCard from './InviteCard'
 import PageHeader from './PageHeader'
+import PushSwitch from './PushSwitch'
 import type { View } from './view'
 
 type Props = {
@@ -14,7 +15,7 @@ type Props = {
   onOpen: (view: View) => void
   onRestore: (member: Member) => Promise<void>
   onChangeCode: () => Promise<void>
-  onChangeMe: () => void
+  onChangeMe: () => Promise<void>
   onLeave: () => void
   onBack: () => void
 }
@@ -56,6 +57,8 @@ export default function RoomPage(props: Props) {
             className="btn-text text-rose"
           />
         </div>
+
+        <PushSwitch key={room.inviteCode} meId={me.id} inviteCode={room.inviteCode} />
 
         <section>
           <h2 className="mb-2 px-1 font-medium">คนในห้อง {active.length} คน</h2>
@@ -101,7 +104,7 @@ export default function RoomPage(props: Props) {
           <button onClick={onLeave} className="btn btn-line">
             ไปห้องอื่นหรือสร้างห้องใหม่
           </button>
-          <button onClick={onChangeMe} className="btn-text">
+          <button disabled={busy} onClick={() => void run(onChangeMe())} className="btn-text">
             ฉันไม่ใช่ {me.name}
           </button>
         </div>

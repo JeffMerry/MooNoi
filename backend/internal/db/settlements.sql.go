@@ -34,10 +34,11 @@ func (q *Queries) CreateSettlement(ctx context.Context, arg CreateSettlementPara
 	return id, err
 }
 
-const decideSettlement = `-- name: DecideSettlement :execrows
+const decideSettlement = `-- name: DecideSettlement :one
 UPDATE settlements
 SET status = $1, decided_at = now()
 WHERE id = $2 AND room_id = $3 AND to_id = $4 AND status = 'PENDING'
+RETURNING from_id, amount_satang
 `
 
 type DecideSettlementParams struct {
@@ -47,17 +48,21 @@ type DecideSettlementParams struct {
 	ToID   int64
 }
 
-func (q *Queries) DecideSettlement(ctx context.Context, arg DecideSettlementParams) (int64, error) {
-	result, err := q.db.Exec(ctx, decideSettlement,
+type DecideSettlementRow struct {
+	FromID       int64
+	AmountSatang int64
+}
+
+func (q *Queries) DecideSettlement(ctx context.Context, arg DecideSettlementParams) (DecideSettlementRow, error) {
+	row := q.db.QueryRow(ctx, decideSettlement,
 		arg.Status,
 		arg.ID,
 		arg.RoomID,
 		arg.ToID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var i DecideSettlementRow
+	err := row.Scan(&i.FromID, &i.AmountSatang)
+	return i, err
 }
 
 const linkSettlementExpenses = `-- name: LinkSettlementExpenses :exec

@@ -65,8 +65,9 @@ func (s *server) createExpense(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var notices []notice
 	// บันทึกรายการกับส่วนหารใน transaction เดียวกัน
-	s.change(w, r, http.StatusCreated, func(q *db.Queries) (any, error) {
+	done := s.change(w, r, http.StatusCreated, func(q *db.Queries) (any, error) {
 		if err := checkMembers(ctx, q, roomID, req.people()...); err != nil {
 			return nil, err
 		}
@@ -80,8 +81,14 @@ func (s *server) createExpense(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
+		if notices, err = newExpenseNotices(ctx, q, roomID, req, shares); err != nil {
+			return nil, err
+		}
 		return idResponse{id}, createShares(ctx, q, id, req, shares)
 	})
+	if done {
+		s.notify(roomID, notices)
+	}
 }
 
 func (s *server) updateExpense(w http.ResponseWriter, r *http.Request) {
