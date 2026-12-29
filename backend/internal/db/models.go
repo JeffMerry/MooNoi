@@ -65,3 +65,8 @@ type Settlement struct {
 	CreatedAt    pgtype.Timestamptz
 	DecidedAt    pgtype.Timestamptz
 }
+
+type SettlementExpense struct {
+	SettlementID int64
+	ExpenseID    int64
+}

@@ -53,6 +53,34 @@ func (q *Queries) ListExpenseShares(ctx context.Context, roomID int64) ([]ListEx
 	return items, nil
 }
 
+const listSettlementExpenses = `-- name: ListSettlementExpenses :many
+SELECT l.settlement_id, l.expense_id
+FROM settlement_expenses l
+JOIN settlements t ON t.id = l.settlement_id
+WHERE t.room_id = $1
+ORDER BY l.settlement_id, l.expense_id
+`
+
+func (q *Queries) ListSettlementExpenses(ctx context.Context, roomID int64) ([]SettlementExpense, error) {
+	rows, err := q.db.Query(ctx, listSettlementExpenses, roomID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SettlementExpense
+	for rows.Next() {
+		var i SettlementExpense
+		if err := rows.Scan(&i.SettlementID, &i.ExpenseID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSettlements = `-- name: ListSettlements :many
 SELECT id, from_id, to_id, amount_satang, status, created_at
 FROM settlements

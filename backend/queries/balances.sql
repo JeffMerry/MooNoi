@@ -10,3 +10,10 @@ SELECT id, from_id, to_id, amount_satang, status, created_at
 FROM settlements
 WHERE room_id = @room_id
 ORDER BY id;
+
+-- name: ListSettlementExpenses :many
+SELECT l.settlement_id, l.expense_id
+FROM settlement_expenses l
+JOIN settlements t ON t.id = l.settlement_id
+WHERE t.room_id = @room_id
+ORDER BY l.settlement_id, l.expense_id;

@@ -255,6 +255,13 @@ export default function Room(props: Props) {
     )
   }
 
+  // หน้าหลักกับหน้ารายละเอียดใช้ร่วมกัน เช่นแจ้งจ่าย ยืนยันรับเงิน
+  const onAction = (path: string, body: object, done: string) =>
+    act(async () => {
+      await api(path, { method: 'POST', body: JSON.stringify(body) })
+      return done
+    })
+
   if (view.page === 'history' || view.page === 'pair' || view.page === 'edit') {
     return (
       <History
@@ -265,6 +272,7 @@ export default function Room(props: Props) {
         balances={data.balances}
         withId={view.page === 'pair' ? view.memberId : undefined}
         message={message}
+        onAction={onAction}
         onEdit={(expenseId) => {
           setNotice('')
           open({ page: 'edit', expenseId })
@@ -282,6 +290,7 @@ export default function Room(props: Props) {
       me={me}
       room={room}
       balances={data.balances}
+      expenses={data.expenses}
       pending={data.settlements.filter((s) => s.status === 'PENDING')}
       recurring={data.recurring}
       message={message}
@@ -289,12 +298,7 @@ export default function Room(props: Props) {
         setNotice('')
         open(next)
       }}
-      onAction={(path, body, done) =>
-        act(async () => {
-          await api(path, { method: 'POST', body: JSON.stringify(body) })
-          return done
-        })
-      }
+      onAction={onAction}
     />
   )
 }

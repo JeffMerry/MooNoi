@@ -103,9 +103,9 @@ func TestSettlementFlow(t *testing.T) {
 	room.wantBalances(balance{b, a, 1666}, balance{c, a, 1666})
 
 	pay := settlementRequest{FromID: b, ToID: a, AmountSatang: 1666}
-	room.call("POST", "/api/settlements", settlementRequest{b, a, 1000}, 409) // ยอดไม่ตรง
-	room.call("POST", "/api/settlements", settlementRequest{a, a, 1666}, 400)
-	room.call("POST", "/api/settlements", settlementRequest{a, b, 1666}, 409) // กลับทิศ
+	room.call("POST", "/api/settlements", settlementRequest{b, a, 1000, 0}, 409) // ยอดไม่ตรง
+	room.call("POST", "/api/settlements", settlementRequest{a, a, 1666, 0}, 400)
+	room.call("POST", "/api/settlements", settlementRequest{a, b, 1666, 0}, 409) // กลับทิศ
 
 	// รอยืนยัน: ยอดยังอยู่ และกดซ้ำไม่ได้
 	id := room.call("POST", "/api/settlements", pay, 201)
@@ -133,7 +133,7 @@ func TestConcurrentSettlements(t *testing.T) {
 	codes := make([]int, 8)
 	for i := range codes {
 		wg.Go(func() {
-			codes[i] = room.send("POST", "/api/settlements", settlementRequest{room.b, room.a, 2500}).Code
+			codes[i] = room.send("POST", "/api/settlements", settlementRequest{room.b, room.a, 2500, 0}).Code
 		})
 	}
 	wg.Wait()

@@ -13,6 +13,14 @@ export type RoomInfo = { id: number; name: string; inviteCode: string; members: 
 // from ค้าง to อยู่ amountSatang
 export type Balance = { fromId: number; toId: number; amountSatang: number }
 
+export type Share = {
+  memberId: number
+  amountSatang: number
+  participating: boolean
+  payment: '' | 'UNPAID' | 'PENDING' | 'PAID' // ว่าง = ไม่ต้องคืนใคร
+  payable: boolean // จ่ายแยกรายการนี้ได้
+}
+
 export type Expense = {
   id: number
   title: string
@@ -20,7 +28,7 @@ export type Expense = {
   payerId: number
   createdAt: string
   // คนจ่ายมีส่วนหารเสมอ (รับเศษ) participating บอกว่าร่วมหารจริงไหม
-  shares: { memberId: number; amountSatang: number; participating: boolean }[]
+  shares: Share[]
 }
 
 export type Settlement = {
@@ -30,6 +38,7 @@ export type Settlement = {
   amountSatang: number
   status: 'PENDING' | 'CONFIRMED' | 'REJECTED'
   createdAt: string
+  expenseIds: number[] // รายการที่การโอนนี้จ่าย
 }
 
 export type Recurring = {

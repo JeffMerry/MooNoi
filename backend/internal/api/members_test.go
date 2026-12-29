@@ -71,7 +71,7 @@ func TestRemoveMember(t *testing.T) {
 	remove(room.b, 409) // ยังค้าง
 	remove(room.a, 409)
 
-	pay := room.call("POST", "/api/settlements", settlementRequest{room.b, room.a, 2000}, 201)
+	pay := room.call("POST", "/api/settlements", settlementRequest{room.b, room.a, 2000, 0}, 201)
 	remove(room.b, 409) // รอยืนยัน
 	room.call("POST", path("/api/settlements/%d/confirm", pay), map[string]int64{"memberId": room.a}, 200)
 

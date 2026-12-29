@@ -60,6 +60,21 @@ func (q *Queries) DecideSettlement(ctx context.Context, arg DecideSettlementPara
 	return result.RowsAffected(), nil
 }
 
+const linkSettlementExpenses = `-- name: LinkSettlementExpenses :exec
+INSERT INTO settlement_expenses (settlement_id, expense_id)
+SELECT $1, unnest($2::bigint[])
+`
+
+type LinkSettlementExpensesParams struct {
+	SettlementID int64
+	ExpenseIds   []int64
+}
+
+func (q *Queries) LinkSettlementExpenses(ctx context.Context, arg LinkSettlementExpensesParams) error {
+	_, err := q.db.Exec(ctx, linkSettlementExpenses, arg.SettlementID, arg.ExpenseIds)
+	return err
+}
+
 const lockRoom = `-- name: LockRoom :one
 SELECT id FROM rooms WHERE id = $1 FOR UPDATE
 `

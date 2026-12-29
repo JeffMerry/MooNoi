@@ -11,9 +11,12 @@ type settlementRequest struct {
 	FromID       int64 `json:"fromId"`
 	ToID         int64 `json:"toId"`
 	AmountSatang int64 `json:"amountSatang"` // ยอดที่คนจ่ายเห็นบนจอตอนกด
+	ExpenseID    int64 `json:"expenseId"`    // จ่ายเฉพาะรายการนี้ ถ้าไม่ส่งมาคือจ่ายเต็มยอดค้าง
 }
 
-// createSettlement คือปุ่ม "จ่ายแล้ว" จ่ายเต็มยอดค้างของคู่นั้นเสมอ
+var errAmountChanged = userError{http.StatusConflict, "ยอดเพิ่งเปลี่ยน ตรวจยอดใหม่แล้วกดอีกครั้ง"}
+
+// createSettlement คือปุ่ม "จ่ายแล้ว" ทั้งแบบเต็มยอดค้างของคู่นั้น และแบบทีละรายการ
 func (s *server) createSettlement(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	roomID := roomIDFrom(r)
@@ -27,60 +30,64 @@ func (s *server) createSettlement(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx, err := s.db.Begin(ctx)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	defer tx.Rollback(ctx)
-	q := db.New(tx)
-
-	// ล็อกห้อง เพื่อไม่ให้ยอดเปลี่ยนระหว่างที่เราคำนวณกับบันทึก
-	if _, err := q.LockRoom(ctx, roomID); err != nil {
-		serverError(w, err)
-		return
-	}
-	shareRows, err := q.ListExpenseShares(ctx, roomID)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	settlementRows, err := q.ListSettlements(ctx, roomID)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-
-	for _, row := range settlementRows {
-		samePair := row.FromID == req.FromID && row.ToID == req.ToID ||
-			row.FromID == req.ToID && row.ToID == req.FromID
-		if samePair && money.Status(row.Status) == money.StatusPending {
-			writeError(w, http.StatusConflict, "มีการจ่ายที่รอยืนยันอยู่แล้ว")
-			return
+	// change ล็อกห้องให้ ยอดจึงไม่เปลี่ยนระหว่างที่เราคำนวณกับบันทึก
+	s.change(w, r, http.StatusCreated, func(q *db.Queries) (any, error) {
+		l, err := loadLedger(ctx, q, roomID)
+		if err != nil {
+			return nil, err
 		}
-	}
+		if l.hasPending(req.FromID, req.ToID) {
+			return nil, userError{http.StatusConflict, "มีการจ่ายที่รอยืนยันอยู่แล้ว"}
+		}
 
-	amount := money.Balance(req.FromID, req.ToID, toExpenses(shareRows), toSettlements(settlementRows))
-	if amount <= 0 || amount != req.AmountSatang {
-		writeError(w, http.StatusConflict, "ยอดเพิ่งเปลี่ยน ตรวจยอดใหม่แล้วกดอีกครั้ง")
-		return
-	}
+		total := l.balance(req.FromID, req.ToID)
+		amount := total
+		if req.ExpenseID != 0 {
+			if amount, err = l.itemAmount(req); err != nil {
+				return nil, err
+			}
+		}
+		if amount <= 0 || amount != req.AmountSatang {
+			return nil, errAmountChanged
+		}
 
-	id, err := q.CreateSettlement(ctx, db.CreateSettlementParams{
-		RoomID:       roomID,
-		FromID:       req.FromID,
-		ToID:         req.ToID,
-		AmountSatang: amount,
+		expenseIDs := []int64{req.ExpenseID}
+		if amount == total { // เคลียร์หมด ทุกรายการของคู่นี้จึงจบไปด้วย
+			expenseIDs = l.unpaidBetween(req.FromID, req.ToID)
+		}
+
+		id, err := q.CreateSettlement(ctx, db.CreateSettlementParams{
+			RoomID:       roomID,
+			FromID:       req.FromID,
+			ToID:         req.ToID,
+			AmountSatang: amount,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return idResponse{id}, q.LinkSettlementExpenses(ctx, db.LinkSettlementExpensesParams{
+			SettlementID: id,
+			ExpenseIds:   expenseIDs,
+		})
 	})
-	if err != nil {
-		serverError(w, err)
-		return
+}
+
+// itemAmount คืนส่วนที่คนจ่ายต้องคืนในรายการเดียว ถ้าจ่ายแยกไม่ได้จะบอกสาเหตุ
+func (l *ledger) itemAmount(req settlementRequest) (int64, error) {
+	for _, share := range l.shares {
+		if share.ExpenseID != req.ExpenseID || share.MemberID != req.FromID || share.PayerID != req.ToID {
+			continue
+		}
+		if l.state(share) != shareUnpaid {
+			return 0, userError{http.StatusConflict, "รายการนี้จ่ายไปแล้ว"}
+		}
+		if !l.payable(share) {
+			return 0, userError{http.StatusConflict,
+				"ยอดค้างเหลือน้อยกว่ารายการนี้ ให้จ่ายยอดรวมจากหน้าหลักแทน"}
+		}
+		return share.AmountSatang, nil
 	}
-	if err := tx.Commit(ctx); err != nil {
-		serverError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
+	return 0, errAmountChanged // ถูกลบหรือแก้คนจ่ายไปแล้ว
 }
 
 // decideSettlement สร้าง handler ของปุ่ม "ได้รับแล้ว" หรือ "ยังไม่ได้รับ"

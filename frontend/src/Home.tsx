@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import type { Balance, Member, Recurring, RoomInfo, Settlement } from './api'
+import type { Balance, Expense, Member, Recurring, RoomInfo, Settlement } from './api'
 import Coin from './Coin'
 import ConfirmButton from './ConfirmButton'
 import CopyButton from './CopyButton'
@@ -7,6 +7,7 @@ import DueBill from './DueBill'
 import Icon, { type IconName } from './Icon'
 import InviteCard from './InviteCard'
 import { formatBaht } from './money'
+import { paidFor } from './paidFor'
 import PigCard from './PigCard'
 import { buildSummary } from './summary'
 import type { View } from './view'
@@ -15,6 +16,7 @@ type Props = {
   me: Member
   room: RoomInfo
   balances: Balance[]
+  expenses: Expense[]
   pending: Settlement[]
   recurring: Recurring[]
   message: ReactNode
@@ -26,6 +28,7 @@ export default function Home({
   me,
   room,
   balances,
+  expenses,
   pending,
   recurring,
   message,
@@ -109,6 +112,7 @@ export default function Home({
           {waiting.map((s) => (
             <p key={s.id} className="py-1">
               แจ้งจ่าย {formatBaht(s.amountSatang)} บาทแล้ว รอ {nameOf(s.toId)} ยืนยัน
+              <PaidFor text={paidFor(s, expenses)} />
             </p>
           ))}
         </PigCard>
@@ -127,6 +131,7 @@ export default function Home({
                         {formatBaht(s.amountSatang)}{' '}
                         <span className="text-base font-normal">บาท</span>
                       </span>
+                      <PaidFor text={paidFor(s, expenses)} />
                     </span>
                   </p>
                   <div className="mt-3 grid grid-cols-2 gap-2">
@@ -222,6 +227,10 @@ export default function Home({
       </nav>
     </main>
   )
+}
+
+function PaidFor({ text }: { text: string }) {
+  return text && <span className="block text-sm break-words">{text}</span>
 }
 
 type TabProps = { icon: IconName; label: string; onClick: () => void }

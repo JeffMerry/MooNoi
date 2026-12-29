@@ -1,9 +1,11 @@
-import type { ReactNode } from 'react'
-import type { Balance, Expense, Member, Settlement } from './api'
+import { useState, type ReactNode } from 'react'
+import type { Balance, Expense, Member, Settlement, Share } from './api'
 import Coin from './Coin'
 import { formatDay, isToday } from './dates'
 import { formatBaht } from './money'
+import Icon from './Icon'
 import PageHeader from './PageHeader'
+import { paidFor } from './paidFor'
 import PigCard from './PigCard'
 
 type Props = {
@@ -14,6 +16,7 @@ type Props = {
   balances: Balance[]
   withId?: number // ถ้ามี แสดงเฉพาะที่มาของยอดระหว่างฉันกับคนนี้
   message: ReactNode
+  onAction: (path: string, body: object, done: string) => Promise<void>
   onEdit: (expenseId: number) => void
   onBack: () => void
 }
@@ -29,7 +32,8 @@ type Item = { at: string } & (
 )
 
 export default function History(props: Props) {
-  const { me, members, balances, withId, message, onEdit, onBack } = props
+  const { me, members, balances, withId, message, onAction, onEdit, onBack } = props
+  const [busy, setBusy] = useState(false)
   const memberOf = (id: number) => members.find((m) => m.id === id)
   const nameOf = (id: number) => memberOf(id)?.name ?? '?'
 
@@ -64,6 +68,25 @@ export default function History(props: Props) {
     (b) => (b.fromId === me.id && b.toId === withId) || (b.fromId === withId && b.toId === me.id),
   )
 
+  async function pay(e: Expense, share: Share) {
+    setBusy(true)
+    await onAction(
+      '/api/settlements',
+      { fromId: me.id, toId: e.payerId, amountSatang: share.amountSatang, expenseId: e.id },
+      `แจ้ง ${nameOf(e.payerId)} แล้วว่าจ่าย “${e.title}” แล้ว`,
+    )
+    setBusy(false)
+  }
+
+  // ทำไมบางรายการที่ฉันยังไม่จ่ายถึงไม่มีปุ่ม
+  const blocked =
+    balance?.fromId === me.id &&
+    expenses.some((e) => {
+      const share = pairShare(e)
+      return share?.memberId === me.id && share.payment === 'UNPAID' && !share.payable
+    })
+  const waiting = settlements.some((s) => s.status === 'PENDING')
+
   function row(item: Item) {
     if (item.kind === 'settlement') {
       const { s } = item
@@ -76,6 +99,9 @@ export default function History(props: Props) {
             dim={s.status !== 'CONFIRMED'}
           >
             {statusText[s.status]}
+            {s.expenseIds.length > 0 && (
+              <span className="block break-words">{paidFor(s, props.expenses)}</span>
+            )}
           </Line>
         </li>
       )
@@ -83,10 +109,11 @@ export default function History(props: Props) {
 
     const { e } = item
     const share = withId ? pairShare(e) : undefined
+    const canPay = share?.payable && share.memberId === me.id
     const locked = e.shares.some((x) => memberOf(x.memberId)?.removed)
     const names = e.shares.filter((x) => x.participating).map((x) => nameOf(x.memberId))
     return (
-      <li key={`e${e.id}`}>
+      <li key={`e${e.id}`} className={canPay ? 'pb-3' : undefined}>
         <button
           disabled={locked}
           onClick={() => onEdit(e.id)}
@@ -97,9 +124,26 @@ export default function History(props: Props) {
             {share
               ? `ส่วนของ ${nameOf(share.memberId)} จาก ${formatBaht(e.amountSatang)} บาทที่ ${nameOf(e.payerId)} จ่าย`
               : `${nameOf(e.payerId)} จ่าย หารกับ ${names.join(', ')}`}
+            {share && share.payment === 'PENDING' && <span className="block">รอยืนยัน</span>}
+            {share?.payment === 'PAID' && (
+              <span className="flex items-center gap-1 text-leaf">
+                <Icon name="check" className="size-4" />
+                จ่ายแล้ว
+              </span>
+            )}
             {locked && <span className="block">มีคนออกจากห้องแล้ว แก้ไม่ได้</span>}
           </Line>
         </button>
+        {canPay && (
+          <button
+            disabled={busy}
+            onClick={() => pay(e, share)}
+            aria-label={`จ่าย ${e.title} แล้ว`}
+            className="btn btn-line ml-14 min-h-12 text-base"
+          >
+            จ่ายรายการนี้แล้ว
+          </button>
+        )}
       </li>
     )
   }
@@ -129,6 +173,14 @@ export default function History(props: Props) {
               <p className="py-3 text-2xl font-medium">ไม่ค้างกัน</p>
             )}
           </PigCard>
+        )}
+
+        {withId && blocked && (
+          <p className="text-soft">
+            {waiting
+              ? `รอ ${nameOf(withId)} ยืนยันยอดก่อน ถึงจะจ่ายรายการอื่นได้`
+              : 'รายการที่ไม่มีปุ่มจ่าย มากกว่ายอดค้างหลังหักลบกันแล้ว ให้จ่ายยอดรวมจากหน้าหลัก'}
+          </p>
         )}
 
         {items.length === 0 && <p className="text-soft">ยังไม่มีรายการ เพิ่มรายการแรกได้ที่หน้าหลัก</p>}
