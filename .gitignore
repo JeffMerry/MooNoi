@@ -1,0 +1,28 @@
+# ค่าลับ ห้ามขึ้น repo
+.env
+.env.*
+!.env.example
+# ไฟล์นี้มีแค่ที่อยู่ API ในเครื่องพัฒนา ไม่ใช่ความลับ
+!frontend/.env.development
+*.pem
+*.key
+
+# ข้อมูลฐานข้อมูลที่ดึงออกมา
+*.dump
+*.sql.gz
+backups/
+
+# ของที่สร้างใหม่ได้
+node_modules/
+dist/
+.wrangler/
+*.exe
+*.log
+
+# เครื่องมือในเครื่อง
+.playwright-mcp/
+.github/modernize/
+.claude/settings.local.json
+.vscode/
+.idea/
+.DS_Store

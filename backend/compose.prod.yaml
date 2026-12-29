@@ -1,0 +1,32 @@
+# ใช้บน VPS เท่านั้น เครื่องพัฒนาใช้ compose.yaml
+# ฐานข้อมูลอยู่ที่ Neon ค่าต่อเชื่อมอยู่ในไฟล์ .env ข้างๆ ไฟล์นี้บน VPS
+name: moonoi
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 5m, max-file: "3" }
+
+services:
+  migrate:
+    image: moonoi-api
+    command: ["/goose", "up"]
+    environment:
+      GOOSE_DRIVER: postgres
+      GOOSE_DBSTRING: ${DATABASE_URL:?}
+      GOOSE_MIGRATION_DIR: /migrations
+    logging: *logging
+
+  api:
+    image: moonoi-api
+    environment:
+      LISTEN_ADDR: ":8080"
+      DATABASE_URL: ${DATABASE_URL:?}
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:?}
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080" # เปิดให้ Nginx ในเครื่องเท่านั้น
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    mem_limit: 64m
+    read_only: true
+    restart: unless-stopped
+    logging: *logging

@@ -1,0 +1,3 @@
+# สคริปต์ที่รันบน Linux ต้องขึ้นบรรทัดแบบ LF เสมอ
+*.sh text eol=lf
+backend/deploy/nginx-moonoi text eol=lf

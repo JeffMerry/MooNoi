@@ -1,0 +1,69 @@
+@import "tailwindcss";
+@import "@fontsource-variable/fredoka/wght.css";
+@import "@fontsource/mitr/400.css";
+@import "@fontsource/mitr/500.css";
+
+/* สีและฟอนต์ของเว็บ เช่น --color-pig ใช้เป็น class bg-pig, text-pig ได้เลย
+   Fredoka มีแค่ตัวเลขกับอังกฤษ ภาษาไทยจึงตกไปใช้ Mitr เอง */
+@theme {
+  --font-sans: "Fredoka Variable", "Mitr", sans-serif;
+  --color-ink: #0e1a3f;
+  --color-soft: #56607d;
+  --color-pig: #f7a8c0;
+  --color-blush: #fde8ef;
+  --color-milk: #fff5f8;
+  --color-rose: #b81d54;
+  --color-leaf: #0b6b53;
+  --color-mint: #dcf5ea;
+
+  --animate-perk: perk 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+  @keyframes perk {
+    from {
+      transform: translateY(60%);
+    }
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-milk text-ink;
+    word-spacing: 0.16em; /* ช่องว่างของ Fredoka แคบไปสำหรับภาษาไทย */
+  }
+  button {
+    @apply cursor-pointer touch-manipulation;
+    word-spacing: inherit;
+  }
+  :focus-visible {
+    @apply outline-3 outline-offset-2 outline-rose;
+  }
+}
+
+/* เว้นขอบล่างให้พ้นแถบปัดของ iPhone */
+@utility pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/* ปุ่ม: ใช้ btn คู่กับสี เช่น class="btn btn-rose" */
+@utility btn {
+  @apply flex min-h-14 items-center justify-center gap-2 rounded-full px-5 text-center text-lg font-medium transition-transform active:scale-97 disabled:opacity-60 motion-reduce:transition-none;
+}
+@utility btn-rose {
+  @apply bg-rose text-white;
+}
+@utility btn-ink {
+  @apply bg-ink text-white;
+}
+@utility btn-line {
+  @apply border-2 border-pig bg-white font-normal text-ink;
+}
+@utility btn-text {
+  @apply min-h-12 text-soft underline decoration-pig decoration-2 underline-offset-4 disabled:opacity-60;
+}
+
+/* แผ่นขาวสำหรับรายการเรียงกัน */
+@utility sheet {
+  @apply rounded-3xl bg-white px-4;
+}
+@utility field {
+  @apply min-h-14 w-full min-w-0 rounded-2xl border-2 border-pig bg-white px-4 text-lg placeholder:text-soft;
+}
